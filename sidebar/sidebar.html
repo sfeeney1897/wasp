@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentManifest</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+      background: #0d0d0d;
+      color: #e0e0e0;
+      padding: 14px;
+      height: 100vh;
+      overflow-y: auto;
+    }
+
+    #header {
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #1c1c1c;
+    }
+
+    #wasp-badge {
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      color: #333;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+
+    #page-title {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #f0f0f0;
+      margin-bottom: 4px;
+    }
+
+    #manifest-status {
+      font-size: 10px;
+      color: #444;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    #manifest-status::before {
+      content: "";
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #333;
+      flex-shrink: 0;
+    }
+
+    #manifest-status.native { color: #4caf50; }
+    #manifest-status.native::before { background: #4caf50; }
+    #manifest-status.client { color: #ff9800; }
+    #manifest-status.client::before { background: #ff9800; }
+
+    #query-input {
+      width: 100%;
+      padding: 8px 10px;
+      background: #161616;
+      border: 1px solid #252525;
+      color: #e0e0e0;
+      border-radius: 6px;
+      font-size: 13px;
+      resize: vertical;
+      min-height: 64px;
+      outline: none;
+      font-family: inherit;
+      line-height: 1.5;
+    }
+
+    #query-input:focus { border-color: #2563eb; }
+    #query-input::placeholder { color: #3a3a3a; }
+
+    #submit-btn {
+      margin-top: 8px;
+      width: 100%;
+      padding: 8px;
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.15s;
+    }
+
+    #submit-btn:hover:not(:disabled) { background: #1d4ed8; }
+    #submit-btn:disabled { background: #181818; color: #333; cursor: default; }
+
+    #response-area {
+      margin-top: 14px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #cccccc;
+      font-size: 13px;
+    }
+
+    #sources {
+      margin-top: 10px;
+    }
+
+    .source-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      border-top: 1px solid #181818;
+    }
+
+    .source-label {
+      flex: 1;
+      font-size: 11px;
+      color: #666;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .jump-btn {
+      font-size: 10px;
+      padding: 3px 9px;
+      background: #0c1c36;
+      color: #60a5fa;
+      border: 1px solid #1a3560;
+      border-radius: 4px;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: background 0.1s;
+    }
+
+    .jump-btn:hover { background: #122848; }
+
+    #settings-toggle {
+      margin-top: 22px;
+      font-size: 11px;
+      color: #3a3a3a;
+      cursor: pointer;
+      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: color 0.1s;
+    }
+
+    #settings-toggle:hover { color: #666; }
+
+    #settings-panel {
+      display: none;
+      margin-top: 10px;
+      padding: 12px;
+      background: #0f0f0f;
+      border: 1px solid #1c1c1c;
+      border-radius: 6px;
+    }
+
+    #settings-panel.open { display: block; }
+
+    .settings-label {
+      font-size: 10px;
+      color: #555;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      display: block;
+      margin-bottom: 5px;
+      margin-top: 12px;
+    }
+
+    .settings-label:first-child { margin-top: 0; }
+
+    #api-key-input,
+    #provider-select {
+      width: 100%;
+      padding: 6px 8px;
+      background: #161616;
+      border: 1px solid #252525;
+      color: #e0e0e0;
+      border-radius: 4px;
+      font-size: 12px;
+      outline: none;
+      font-family: inherit;
+    }
+
+    #provider-select option { background: #161616; }
+
+    #save-settings-btn {
+      margin-top: 10px;
+      padding: 6px 12px;
+      background: #0c1c36;
+      color: #60a5fa;
+      border: 1px solid #1a3560;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background 0.1s;
+    }
+
+    #save-settings-btn:hover { background: #122848; }
+
+    #settings-status {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #4caf50;
+      min-height: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <div id="wasp-badge">WASP · Web Agent Semantic Protocol</div>
+    <div id="page-title">—</div>
+    <div id="manifest-status">Connecting…</div>
+  </div>
+
+  <textarea id="query-input" rows="3" placeholder="Ask anything about this page… (Ctrl+Enter to submit)"></textarea>
+  <button id="submit-btn">Ask</button>
+
+  <div id="response-area"></div>
+  <div id="sources"></div>
+
+  <div id="settings-toggle">⚙ Settings</div>
+  <div id="settings-panel">
+    <label class="settings-label">Provider</label>
+    <select id="provider-select">
+      <option value="claude">Claude (Anthropic)</option>
+      <option value="openai">OpenAI</option>
+      <option value="ollama">Ollama (local)</option>
+      <option value="devin">Devin (Cognition AI)</option>
+    </select>
+
+    <label class="settings-label">API Key</label>
+    <input type="password" id="api-key-input" placeholder="Paste your API key…" autocomplete="off" />
+
+    <button id="save-settings-btn">Save Settings</button>
+    <div id="settings-status"></div>
+  </div>
+
+  <script src="sidebar.js"></script>
+</body>
+</html>

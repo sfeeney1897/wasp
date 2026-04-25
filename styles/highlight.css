@@ -1,0 +1,7 @@
+.agent-manifest-highlight {
+  background-color: #fff9c4 !important;
+  outline: 2px solid #f9a825 !important;
+  outline-offset: 2px !important;
+  border-radius: 3px !important;
+  transition: background-color 0.3s ease, outline 0.3s ease !important;
+}
