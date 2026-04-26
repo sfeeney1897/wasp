@@ -1,7 +1,20 @@
 "use strict";
 
-const port = browser.runtime.connect({ name: "sidebar" });
+let port;
 let currentTabId = null;
+let fullResponseText = "";
+
+function connectPort() {
+  port = browser.runtime.connect({ name: "sidebar" });
+  port.onMessage.addListener(handlePortMessage);
+  port.onDisconnect.addListener(() => {
+    // Service worker was terminated; reconnect and re-bind to the current tab.
+    connectPort();
+    if (currentTabId !== null) {
+      port.postMessage({ type: "SIDEBAR_INIT", tabId: currentTabId });
+    }
+  });
+}
 
 const elTitle = document.getElementById("page-title");
 const elStatus = document.getElementById("manifest-status");
@@ -16,7 +29,7 @@ const elProvider = document.getElementById("provider-select");
 const elSaveSettings = document.getElementById("save-settings-btn");
 const elSettingsStatus = document.getElementById("settings-status");
 
-port.onMessage.addListener((message) => {
+function handlePortMessage(message) {
   if (message.type === "MANIFEST_INFO") {
     const m = message.manifest;
     if (m) {
@@ -32,12 +45,13 @@ port.onMessage.addListener((message) => {
   }
 
   if (message.type === "STREAM_TOKEN") {
-    elResponse.textContent += message.token;
+    fullResponseText += message.token;
+    elResponse.textContent = fullResponseText;
   }
 
   if (message.type === "STREAM_DONE") {
     elSubmit.disabled = false;
-    renderSources(message.sources || []);
+    renderResponseWithCitations(fullResponseText, message.sources || []);
   }
 
   if (message.type === "SETTINGS_SAVED") {
@@ -46,38 +60,47 @@ port.onMessage.addListener((message) => {
       elSettingsStatus.textContent = "";
     }, 2000);
   }
-});
+}
 
-function renderSources(sources) {
+connectPort();
+
+function renderResponseWithCitations(text, sources) {
   elSources.innerHTML = "";
-  sources.forEach(({ heading, anchor }) => {
-    const item = document.createElement("div");
-    item.className = "source-item";
 
-    const label = document.createElement("span");
-    label.className = "source-label";
-    label.textContent = heading;
+  if (!sources.length) {
+    elResponse.textContent = text;
+    return;
+  }
 
-    item.appendChild(label);
+  // Escape the response text as HTML, then replace [N] markers with inline jump buttons.
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 
-    if (anchor) {
-      const btn = document.createElement("button");
-      btn.className = "jump-btn";
-      btn.textContent = "Jump →";
-      btn.addEventListener("click", () => {
-        port.postMessage({ type: "HIGHLIGHT_ANCHOR", tabId: currentTabId, anchor });
-      });
-      item.appendChild(btn);
-    }
+  const html = escaped.replace(/\[(\d+)\]/g, (match, num) => {
+    const idx = parseInt(num, 10) - 1;
+    if (idx < 0 || idx >= sources.length) return match;
+    const { anchor, heading } = sources[idx];
+    if (!anchor) return match;
+    const safe = (heading || "").replace(/"/g, "&quot;");
+    return `<button class="inline-jump" data-anchor="${anchor}" title="${safe}">[${num}]</button>`;
+  });
 
-    elSources.appendChild(item);
+  elResponse.innerHTML = html;
+
+  elResponse.querySelectorAll(".inline-jump").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      port.postMessage({ type: "HIGHLIGHT_ANCHOR", tabId: currentTabId, anchor: btn.dataset.anchor });
+    });
   });
 }
 
 function handleSubmit() {
   const query = elQuery.value.trim();
   if (!query || !currentTabId || elSubmit.disabled) return;
-  elResponse.textContent = "";
+  fullResponseText = "";
+  elResponse.innerHTML = "";
   elSources.innerHTML = "";
   elSubmit.disabled = true;
   port.postMessage({ type: "QUERY", tabId: currentTabId, query });
@@ -104,12 +127,35 @@ elSaveSettings.addEventListener("click", () => {
   });
 });
 
+function resetSidebarForTab(tabId) {
+  currentTabId = tabId;
+  fullResponseText = "";
+  elTitle.textContent = "—";
+  elStatus.textContent = "Loading…";
+  elStatus.className = "";
+  elResponse.innerHTML = "";
+  elSources.innerHTML = "";
+  elSubmit.disabled = false;
+  port.postMessage({ type: "SIDEBAR_INIT", tabId: currentTabId });
+}
+
 // Init: resolve the active tab, then connect to background
 browser.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
   if (!tab) return;
-  currentTabId = tab.id;
-  port.postMessage({ type: "SIDEBAR_INIT", tabId: currentTabId });
-  port.postMessage({ type: "GET_MANIFEST", tabId: currentTabId });
+  resetSidebarForTab(tab.id);
+});
+
+// User switches to a different tab in the same window
+browser.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
+  const win = await browser.windows.getCurrent();
+  if (win.id !== windowId) return;
+  resetSidebarForTab(tabId);
+});
+
+// Current tab navigates to a new page (link click, back/forward, address bar)
+browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (tabId !== currentTabId || changeInfo.status !== "complete") return;
+  resetSidebarForTab(tabId);
 });
 
 // Pre-fill settings from storage

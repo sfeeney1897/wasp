@@ -1,8 +1,8 @@
 function buildContext(chunks, manifest) {
   const sections = chunks
     .map(
-      (c) =>
-        `[${c.heading}]${c.anchor ? ` (anchor: ${c.anchor})` : ""}\n${
+      (c, i) =>
+        `[${i + 1}. ${c.heading}]${c.anchor ? ` (anchor: ${c.anchor})` : ""}\n${
           c.content || "(content not available)"
         }`
     )
@@ -14,22 +14,23 @@ Page: ${manifest.title}
 URL: ${manifest.url}
 Summary: ${manifest.summary || "No summary available."}
 
-Relevant sections:
+Relevant sections (numbered):
 ---
 ${sections}
 ---
 
-Answer using only the provided sections. When referencing a specific section, note its anchor ID.`;
+Answer using only the provided sections. After each sentence or claim drawn from a section, insert an inline citation like [1] or [2] matching the section number above. Do not list sources at the end — cite inline only.`;
 }
 
 export const providers = {
   claude: {
     endpoint: "https://api.anthropic.com/v1/messages",
-    model: "claude-sonnet-4-20250514",
+    model: "claude-sonnet-4-6",
     headers(apiKey) {
       return {
         "x-api-key": apiKey,
         "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
         "content-type": "application/json",
       };
     },

@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "AgentManifest",
+  "name": "WASP",
   "version": "1.0.0",
   "description": "WASP — Web Agent Semantic Protocol. Makes any webpage instantly queryable by an AI agent.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "wasp@agentprotocol.dev",
+      "strict_min_version": "109.0"
+    }
+  },
   "permissions": [
     "activeTab",
     "storage",

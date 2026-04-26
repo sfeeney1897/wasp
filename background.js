@@ -3,13 +3,53 @@ import { providers } from "./providers.js";
 const manifests = new Map();    // tabId -> { manifest, source }
 const sidebarPorts = new Map(); // tabId -> Port
 
-const MAX_CHUNKS = 3;
+const MAX_CHUNKS = 6;
+
+// Returns the cached manifest entry for a tab, or queries the content script
+// directly if the cache is cold (service worker restart or race on first load).
+async function getManifestForTab(tabId) {
+  if (manifests.has(tabId)) return manifests.get(tabId);
+  try {
+    const res = await browser.tabs.sendMessage(tabId, { type: "GET_MANIFEST" });
+    if (res?.manifest) {
+      manifests.set(tabId, { manifest: res.manifest, source: res.source });
+      return manifests.get(tabId);
+    }
+  } catch {}
+  return null;
+}
+
+// Injects content.js + highlight.css into a tab that was open before the extension
+// loaded or was reloaded. The IIFE guard in content.js makes re-injection a safe no-op
+// if the script is somehow already running.
+async function injectContentScript(tabId) {
+  try {
+    await browser.scripting.insertCSS({ target: { tabId }, files: ["styles/highlight.css"] });
+    await browser.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+    console.log("[WASP] injected content script into tab", tabId);
+  } catch (e) {
+    console.warn("[WASP] scripting inject failed for tab", tabId, "—", e.message);
+  }
+}
+
+function spreadSample(chunks, n) {
+  if (chunks.length <= n) return chunks;
+  const step = (chunks.length - 1) / (n - 1);
+  return Array.from({ length: n }, (_, i) => chunks[Math.round(i * step)]);
+}
 
 function findRelevantChunks(query, manifest) {
-  const tokens = query.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
-  if (!tokens.length) return manifest.chunks.slice(0, 2);
+  // Exclude pure-nav chunks from selection; fall back to all chunks if none remain.
+  const content = manifest.chunks.filter((c) => c.type !== "nav");
+  const pool = content.length ? content : manifest.chunks;
 
-  const scored = manifest.chunks.map((chunk) => {
+  // Small manifest — just include everything.
+  if (pool.length <= MAX_CHUNKS) return pool;
+
+  const tokens = query.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  if (!tokens.length) return spreadSample(pool, MAX_CHUNKS);
+
+  const scored = pool.map((chunk) => {
     const haystack = chunk.heading.toLowerCase();
     const score = tokens.reduce((n, t) => n + (haystack.includes(t) ? 1 : 0), 0);
     return { chunk, score };
@@ -17,7 +57,8 @@ function findRelevantChunks(query, manifest) {
 
   scored.sort((a, b) => b.score - a.score);
   const top = scored.filter((s) => s.score > 0).slice(0, MAX_CHUNKS).map((s) => s.chunk);
-  return top.length ? top : manifest.chunks.slice(0, 2);
+  // Fall back to a spread sample rather than just the first two chunks.
+  return top.length >= 2 ? top : spreadSample(pool, MAX_CHUNKS);
 }
 
 async function fetchChunkContent(tabId, chunk) {
@@ -140,7 +181,7 @@ async function streamQuery(tabId, port, query) {
     return;
   }
 
-  const entry = manifests.get(tabId);
+  const entry = await getManifestForTab(tabId);
   if (!entry?.manifest) {
     port.postMessage({
       type: "STREAM_TOKEN",
@@ -192,6 +233,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (!tabId) return;
 
   if (message.type === "MANIFEST_READY") {
+    console.log("[WASP] MANIFEST_READY from tab", tabId, message.source, message.manifest?.chunks?.length, "chunks");
     manifests.set(tabId, { manifest: message.manifest, source: message.source });
     const port = sidebarPorts.get(tabId);
     if (port) {
@@ -209,25 +251,19 @@ browser.runtime.onConnect.addListener((port) => {
 
   port.onMessage.addListener(async (message) => {
     if (message.type === "SIDEBAR_INIT") {
+      if (boundTabId !== null && boundTabId !== message.tabId) {
+        sidebarPorts.delete(boundTabId); // remove stale mapping from previous tab
+      }
       boundTabId = message.tabId;
       sidebarPorts.set(boundTabId, port);
 
-      if (manifests.has(boundTabId)) {
-        const { manifest, source } = manifests.get(boundTabId);
-        port.postMessage({ type: "MANIFEST_INFO", manifest, source });
+      const entry = await getManifestForTab(boundTabId);
+      if (entry) {
+        port.postMessage({ type: "MANIFEST_INFO", manifest: entry.manifest, source: entry.source });
       } else {
-        // Service worker was restarted — re-request from content script
-        try {
-          const res = await browser.tabs.sendMessage(boundTabId, { type: "GET_MANIFEST" });
-          if (res?.manifest) {
-            manifests.set(boundTabId, { manifest: res.manifest, source: res.source });
-            port.postMessage({
-              type: "MANIFEST_INFO",
-              manifest: res.manifest,
-              source: res.source,
-            });
-          }
-        } catch {}
+        // Content script isn't running on this tab (tab was open before extension loaded/reloaded).
+        // Inject it now — init() inside will send MANIFEST_READY which pushes the update via stored port.
+        await injectContentScript(boundTabId);
       }
     }
 
